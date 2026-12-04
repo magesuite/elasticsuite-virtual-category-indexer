@@ -12,30 +12,33 @@ class PreviewTest extends \Magento\TestFramework\TestCase\AbstractBackendControl
     protected const SOURCE_CATEGORY_ID = 4441;
     protected const VIRTUAL_ROOT_ID = 4442;
 
-    protected ?\Magento\Framework\App\CacheInterface $cache;
     protected ?\Magento\Framework\Serialize\SerializerInterface $serializer;
     protected ?\Magento\Catalog\Model\CategoryFactory $categoryFactory;
     protected ?\Magento\Catalog\Api\ProductRepositoryInterface $productRepository;
-    protected ?\ReflectionProperty $ruleLocalCacheProperty;
+    protected ?\Smile\ElasticsuiteCore\Cache\Type\Elasticsuite $elasticsuiteCache;
+    protected ?\Smile\ElasticsuiteCatalogRule\Model\Rule\QueryCache $queryCache;
+    protected ?\Smile\ElasticsuiteVirtualCategory\Helper\Config $virtualCategoryConfig;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->cache = $this->_objectManager->get(\Magento\Framework\App\CacheInterface::class);
         $this->serializer = $this->_objectManager->get(\Magento\Framework\Serialize\SerializerInterface::class);
         $this->categoryFactory = $this->_objectManager->get(\Magento\Catalog\Model\CategoryFactory::class);
         $this->productRepository = $this->_objectManager->get(\Magento\Catalog\Api\ProductRepositoryInterface::class);
-        $this->ruleLocalCacheProperty = new \ReflectionProperty(\Smile\ElasticsuiteVirtualCategory\Model\Rule::class, 'localCache');
-        $this->ruleLocalCacheProperty->setValue(null, []);
+        $this->elasticsuiteCache = $this->_objectManager->get(\Smile\ElasticsuiteCore\Cache\Type\Elasticsuite::class);
+        $this->queryCache = $this->_objectManager->get(\Smile\ElasticsuiteCatalogRule\Model\Rule\QueryCache::class);
+        $this->virtualCategoryConfig = $this->_objectManager->get(\Smile\ElasticsuiteVirtualCategory\Helper\Config::class);
+        $this->queryCache->reset();
     }
 
     #[\Magento\TestFramework\Fixture\Config('virtual_category_indexer/general/enabled', 1)]
     #[\Magento\TestFramework\Fixture\DataFixtureBeforeTransaction('MageSuite_ElasticsuiteVirtualCategoryIndexer::Test/Integration/_files/virtual_category_with_virtual_root.php')]
+    #[\Magento\TestFramework\Fixture\Cache(\Smile\ElasticsuiteCore\Cache\Type\Elasticsuite::TYPE_IDENTIFIER, true)]
     public function testItPreviewsTheRuleEvenWhenTheStorefrontCachedTheMaterializedQueryOfTheCategory(): void
     {
         $this->cacheStorefrontQuery(self::VIRTUAL_ROOT_ID);
-        $this->assertNotEmpty($this->cache->load(sprintf('getCategorySearchQuery|%d|%d|0|1', self::STORE_ID, self::VIRTUAL_ROOT_ID)));
+        $this->assertNotEmpty($this->elasticsuiteCache->load($this->getCacheKey(self::STORE_ID, self::VIRTUAL_ROOT_ID)));
 
         $this->getRequest()->setParams([
             'store' => self::STORE_ID,
@@ -55,6 +58,17 @@ class PreviewTest extends \Magento\TestFramework\TestCase\AbstractBackendControl
     {
         $category = $this->categoryFactory->create()->setStoreId(self::STORE_ID)->load($categoryId);
         $category->getVirtualRule()->getCategorySearchQuery($category);
-        $this->ruleLocalCacheProperty->setValue(null, []);
+        $this->queryCache->reset();
+    }
+
+    protected function getCacheKey(int $storeId, int $categoryId): string
+    {
+        return sprintf(
+            'getCategorySearchQuery|%d|%d|%d|%d',
+            $storeId,
+            $categoryId,
+            $this->virtualCategoryConfig->isForceZeroResultsForDisabledCategoriesEnabled($storeId),
+            $this->virtualCategoryConfig->isStoreRootUsedAsStandardCategory()
+        );
     }
 }

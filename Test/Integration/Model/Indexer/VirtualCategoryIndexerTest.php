@@ -21,8 +21,8 @@ class VirtualCategoryIndexerTest extends \PHPUnit\Framework\TestCase
     protected ?\MageSuite\ElasticsuiteVirtualCategoryIndexer\Model\ElasticsuiteVirtualCategory\Model\Rule\CategorySearchQueryCache $categorySearchQueryCache;
     protected ?\Magento\Catalog\Api\ProductRepositoryInterface $productRepository;
     protected ?\Magento\Catalog\Model\CategoryFactory $categoryFactory;
-    protected ?\Magento\Framework\App\CacheInterface $cache;
-    protected ?\Magento\Framework\Serialize\Serializer\Serialize $phpSerializer;
+    protected ?\Smile\ElasticsuiteCatalogRule\Model\Rule\QueryCache $queryCache;
+    protected ?\Smile\ElasticsuiteVirtualCategory\Helper\Config $virtualCategoryConfig;
     protected ?\Smile\ElasticsuiteCore\Search\Request\Query\QueryFactory $queryFactory;
     protected ?\Smile\ElasticsuiteCore\Api\Search\ContextInterface $searchContext;
     protected ?\Smile\ElasticsuiteCatalog\Model\Product\Search\Request\Container\Filter\CurrentCategory $currentCategoryFilter;
@@ -36,8 +36,8 @@ class VirtualCategoryIndexerTest extends \PHPUnit\Framework\TestCase
         $this->categorySearchQueryCache = $objectManager->get(\MageSuite\ElasticsuiteVirtualCategoryIndexer\Model\ElasticsuiteVirtualCategory\Model\Rule\CategorySearchQueryCache::class);
         $this->productRepository = $objectManager->get(\Magento\Catalog\Api\ProductRepositoryInterface::class);
         $this->categoryFactory = $objectManager->get(\Magento\Catalog\Model\CategoryFactory::class);
-        $this->cache = $objectManager->get(\Magento\Framework\App\CacheInterface::class);
-        $this->phpSerializer = $objectManager->get(\Magento\Framework\Serialize\Serializer\Serialize::class);
+        $this->queryCache = $objectManager->get(\Smile\ElasticsuiteCatalogRule\Model\Rule\QueryCache::class);
+        $this->virtualCategoryConfig = $objectManager->get(\Smile\ElasticsuiteVirtualCategory\Helper\Config::class);
         $this->queryFactory = $objectManager->get(\Smile\ElasticsuiteCore\Search\Request\Query\QueryFactory::class);
         $this->searchContext = $objectManager->get(\Smile\ElasticsuiteCore\Api\Search\ContextInterface::class);
         $this->currentCategoryFilter = $objectManager->get(\Smile\ElasticsuiteCatalog\Model\Product\Search\Request\Container\Filter\CurrentCategory::class);
@@ -54,6 +54,7 @@ class VirtualCategoryIndexerTest extends \PHPUnit\Framework\TestCase
 
     #[\Magento\TestFramework\Fixture\Config('virtual_category_indexer/general/enabled', 1)]
     #[\Magento\TestFramework\Fixture\DataFixtureBeforeTransaction('MageSuite_ElasticsuiteVirtualCategoryIndexer::Test/Integration/_files/virtual_category_with_virtual_root.php')]
+    #[\Magento\TestFramework\Fixture\Cache(\Smile\ElasticsuiteCore\Cache\Type\Elasticsuite::TYPE_IDENTIFIER, true)]
     public function testItIgnoresAStaleSharedQueryOfTheSourceCategoryOnlyWhileTheRunIsInProgress(): void
     {
         $storeId = $this->categoryResource->getFirstStoreId(self::VIRTUAL_ROOT_ID);
@@ -72,6 +73,7 @@ class VirtualCategoryIndexerTest extends \PHPUnit\Framework\TestCase
     #[\Magento\TestFramework\Fixture\Config('virtual_category_indexer/general/enabled', 1)]
     #[\Magento\TestFramework\Fixture\Config('catalog/layered_navigation/display_category', 0, 'store', 'default')]
     #[\Magento\TestFramework\Fixture\DataFixtureBeforeTransaction('MageSuite_ElasticsuiteVirtualCategoryIndexer::Test/Integration/_files/virtual_category_with_virtual_root.php')]
+    #[\Magento\TestFramework\Fixture\Cache(\Smile\ElasticsuiteCore\Cache\Type\Elasticsuite::TYPE_IDENTIFIER, true)]
     public function testItIgnoresAStaleSharedQueryOfTheIndexedCategoryWhenTheStorefrontFiltersByTheCurrentCategory(): void
     {
         $storeId = $this->categoryResource->getFirstStoreId(self::VIRTUAL_ROOT_ID);
@@ -91,10 +93,28 @@ class VirtualCategoryIndexerTest extends \PHPUnit\Framework\TestCase
 
     protected function saveSharedQuery(int $categoryId, int $storeId, \Smile\ElasticsuiteCore\Search\Request\QueryInterface $query): void
     {
-        $this->cache->save(
-            $this->phpSerializer->serialize($query),
-            sprintf('getCategorySearchQuery|%d|%d|0|1', $storeId, $categoryId),
-            [sprintf('%s_%d', \Magento\Catalog\Model\Category::CACHE_TAG, $categoryId)]
+        $this->queryCache->save(
+            $this->getCacheKey($storeId, $categoryId),
+            [
+                'query' => $query,
+                'rootPathIds' => [],
+                'embedded' => [$categoryId],
+            ],
+            [sprintf('%s%d', \Smile\ElasticsuiteVirtualCategory\Model\Rule\DependencyCollector::CACHE_TAG_PREFIX, $categoryId)],
+            null,
+            []
+        );
+        $this->queryCache->reset();
+    }
+
+    protected function getCacheKey(int $storeId, int $categoryId): string
+    {
+        return sprintf(
+            'getCategorySearchQuery|%d|%d|%d|%d',
+            $storeId,
+            $categoryId,
+            $this->virtualCategoryConfig->isForceZeroResultsForDisabledCategoriesEnabled($storeId),
+            $this->virtualCategoryConfig->isStoreRootUsedAsStandardCategory()
         );
     }
 
