@@ -10,14 +10,16 @@ class CategorySearchQueryCacheTest extends \PHPUnit\Framework\TestCase
 {
     protected ?\Magento\Framework\ObjectManagerInterface $objectManager;
     protected ?\Magento\TestFramework\Fixture\DataFixtureStorage $fixtures;
-    protected ?\Magento\Framework\App\CacheInterface $cache;
+    protected ?\Smile\ElasticsuiteCore\Cache\Type\Elasticsuite $elasticsuiteCache;
+    protected ?\Smile\ElasticsuiteVirtualCategory\Helper\Config $virtualCategoryConfig;
     protected ?\MageSuite\ElasticsuiteVirtualCategoryIndexer\Model\ElasticsuiteVirtualCategory\Model\Rule\CategorySearchQueryCache $categorySearchQueryCache;
 
     protected function setUp(): void
     {
         $this->objectManager = \Magento\TestFramework\Helper\Bootstrap::getObjectManager();
         $this->fixtures = \Magento\TestFramework\Fixture\DataFixtureStorageManager::getStorage();
-        $this->cache = $this->objectManager->get(\Magento\Framework\App\CacheInterface::class);
+        $this->elasticsuiteCache = $this->objectManager->get(\Smile\ElasticsuiteCore\Cache\Type\Elasticsuite::class);
+        $this->virtualCategoryConfig = $this->objectManager->get(\Smile\ElasticsuiteVirtualCategory\Helper\Config::class);
         $this->categorySearchQueryCache = $this->objectManager->get(\MageSuite\ElasticsuiteVirtualCategoryIndexer\Model\ElasticsuiteVirtualCategory\Model\Rule\CategorySearchQueryCache::class);
     }
 
@@ -26,19 +28,31 @@ class CategorySearchQueryCacheTest extends \PHPUnit\Framework\TestCase
         $this->categorySearchQueryCache->finishBatch();
     }
 
+    #[\Magento\TestFramework\Fixture\Cache(\Smile\ElasticsuiteCore\Cache\Type\Elasticsuite::TYPE_IDENTIFIER, true)]
     #[\Magento\TestFramework\Fixture\DataFixture(\Magento\Catalog\Test\Fixture\Category::class, as: 'category')]
     public function testItKeepsQueriesOutOfTheSharedCacheOnlyWhileTheBatchIsInProgress(): void
     {
         $categoryId = (int)$this->fixtures->get('category')->getId();
-        $cacheIdentifier = sprintf('getCategorySearchQuery|%d|%d|0|1', $this->getDefaultStoreId(), $categoryId);
+        $cacheKey = $this->getCacheKey($this->getDefaultStoreId(), $categoryId);
         $this->categorySearchQueryCache->startBatch();
 
         $this->getStandardSearchQuery($categoryId, $this->getDefaultStoreId());
 
-        $this->assertFalse($this->cache->load($cacheIdentifier), 'Queries built during the batch must not reach the shared cache.');
+        $this->assertFalse($this->elasticsuiteCache->load($cacheKey), 'Queries built during the batch must not reach the shared cache.');
         $this->categorySearchQueryCache->finishBatch();
         $this->getStandardSearchQuery($categoryId, $this->getDefaultStoreId());
-        $this->assertNotFalse($this->cache->load($cacheIdentifier), 'Queries built after the batch must reach the shared cache.');
+        $this->assertNotFalse($this->elasticsuiteCache->load($cacheKey), 'Queries built after the batch must reach the shared cache.');
+    }
+
+    protected function getCacheKey(int $storeId, int $categoryId): string
+    {
+        return sprintf(
+            'getCategorySearchQuery|%d|%d|%d|%d',
+            $storeId,
+            $categoryId,
+            $this->virtualCategoryConfig->isForceZeroResultsForDisabledCategoriesEnabled($storeId),
+            $this->virtualCategoryConfig->isStoreRootUsedAsStandardCategory()
+        );
     }
 
     protected function getStandardSearchQuery(int $categoryId, int $storeId): \Smile\ElasticsuiteCore\Search\Request\QueryInterface

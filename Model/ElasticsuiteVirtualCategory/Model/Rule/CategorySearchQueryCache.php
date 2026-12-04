@@ -8,6 +8,11 @@ class CategorySearchQueryCache
 {
     protected bool $isBatchInProgress = false;
 
+    public function __construct(
+        protected \Smile\ElasticsuiteCatalogRule\Model\Rule\QueryCache $queryCache
+    ) {
+    }
+
     public function startBatch(): void
     {
         $this->resetLocalCache();
@@ -27,7 +32,6 @@ class CategorySearchQueryCache
 
     public function resetLocalCache(): void
     {
-        $localCacheProperty = new \ReflectionProperty(\Smile\ElasticsuiteVirtualCategory\Model\Rule::class, 'localCache');
-        $localCacheProperty->setValue(null, []);
+        $this->queryCache->reset();
     }
 }
